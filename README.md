@@ -70,6 +70,45 @@ Only event names, role names, addresses and token display names leave the box. S
 never forwarded (it carries password verifiers), and since role names are attacker-chosen
 input, every field is reduced to a safe character set first.
 
+## One full run, as the SIEM stored it
+
+`alerts.json` on the Wazuh manager during one complete pass of `chk.sh` (UTC; role names cut
+down to their random part; addresses removed):
+
+```
+time      rule    level  event              role       seen by, or why
+19:54:57  100751    3    dyncred-created    jncwVd1e…  the broker's token
+20:00:03  100753    3    dyncred-revoked    jncwVd1e…  session cancelled at 19:55, lease ran out
+20:00:07  100754   10    dyncred-outofband  eGBbp0ym…  broker's token name, wrong address
+20:00:19  100755   12    role-unbrokered    N5r0Xda7…  vaultadmin@[local], in the log
+20:00:33  100755   12    role-unbrokered    xaXNCum8…  sweep (logging silenced)
+20:00:37  100756   12    dyncred-tampered   zjfRoEQj…  lifetime-extended, in the log
+20:00:43  100756   12    dyncred-tampered   IqsU9WWK…  createrole, sweep (logging silenced)
+20:00:52  100757   10    witness-gap        fRuC5PdU…  issued, never logged
+20:01:13  100756   12    dyncred-tampered   Eo4YjIUd…  survived-revocation, sweep
+20:01:23  100753    3    dyncred-revoked    Eo4YjIUd…  after the check cleared the obstacle
+```
+
+The stored alert for the second-to-last line, minus the fields that identify the lab's hosts:
+
+```json
+{
+  "timestamp": "2026-12-07T20:01:13.625+0000",
+  "rule": {
+    "id": "100756",
+    "level": 12,
+    "description": "Dynamic DB credential v-token-boundary-app-Eo4YjIUdeLEGdphItS6p-1796673665 TAMPERED with: survived-revocation (seen at sweep) - short-lived credential being made privileged or permanent",
+    "mitre": { "id": ["T1098"], "technique": ["Account Manipulation"] }
+  },
+  "data": {
+    "nhi_event": "dyncred-tampered",
+    "nhi_path": "v-token-boundary-app-Eo4YjIUdeLEGdphItS6p-1796673665",
+    "srcip": "sweep",
+    "nhi_from": "survived-revocation"
+  }
+}
+```
+
 ## The one I didn't plan for: a revocation that fails
 
 The first version reported `dyncred-revoked` when it saw the engine's `DROP ROLE` in the
