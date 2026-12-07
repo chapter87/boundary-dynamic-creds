@@ -1,0 +1,27 @@
+<!--
+  The key=value decoder and the level-0 base rule that dyncred_rules.xml hangs off.
+  If your manager already has them (the other builds in this series use the same pair),
+  skip this file. Otherwise:
+
+    - put the two <decoder> blocks in etc/decoders/local_decoder.xml
+    - put the <group> block in a rules file that loads BEFORE zz_dyncred_rules.xml
+
+  The forwarder sends:   <host> nhilab: src=dyncred event=... path=... remote=... from=...
+  All five fields are required, in this order. `remote` lands in srcip; the forwarder also
+  uses it for non-address values such as "sweep" and "[local]".
+-->
+<decoder name="nhilab">
+  <program_name>^nhilab$</program_name>
+</decoder>
+<decoder name="nhilab-fields">
+  <parent>nhilab</parent>
+  <regex>src=(\S+) event=(\S+) path=(\S+) remote=(\S+) from=(\S+)</regex>
+  <order>nhi_src,nhi_event,nhi_path,srcip,nhi_from</order>
+</decoder>
+
+<group name="nhi,nhi_lab,">
+  <rule id="100650" level="0">
+    <decoded_as>nhilab</decoded_as>
+    <description>NHI lab event</description>
+  </rule>
+</group>

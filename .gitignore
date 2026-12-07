@@ -1,0 +1,9 @@
+# Secrets and runtime state: never commit these
+.env
+.env.*
+!.env.example
+.ids
+.admin.env
+__pycache__/
+*.pyc
+*.log

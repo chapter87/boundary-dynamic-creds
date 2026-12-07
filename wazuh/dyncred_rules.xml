@@ -1,0 +1,93 @@
+<!--
+  Dynamic database credentials (Boundary + OpenBao + PostgreSQL) detection rules for Wazuh.
+
+  Deploy on the Wazuh manager as etc/rules/zz_dyncred_rules.xml. The "zz" prefix is
+  load-bearing: etc/rules/*.xml load alphabetically and the base rule referenced by if_sid
+  (this lab's key=value decoder base, level 0) must already be loaded when these parse.
+
+  Events arrive as syslog/UDP in a key=value format
+      src=dyncred event=<event> path=<database role> remote=<address> from=<who or why>
+  shipped by dyncred_forward.py, which makes three witnesses agree before it says anything:
+  the secrets engine's audit log, the database's DDL log, and the database's role catalogue.
+
+  Chain: 100650 (decoder base) -> 100750 (any dyncred event) -> 100751..100757.
+
+  The three informational rules (issued / renewed / revoked) are the normal life of a
+  credential. "Revoked" is only ever sent once the role is really gone from the database.
+  The four that matter are the ways that life can be bypassed or bent:
+  100754, 100755, 100756, 100757.
+-->
+<group name="dyncred,iam_lab,">
+
+  <rule id="100750" level="3">
+    <if_sid>100650</if_sid>
+    <field name="nhi_src">^dyncred$</field>
+    <description>Dynamic DB credentials: $(nhi_event) $(nhi_path)</description>
+  </rule>
+
+  <rule id="100751" level="3">
+    <if_sid>100750</if_sid>
+    <field name="nhi_event">^dyncred-created$</field>
+    <description>Dynamic DB credential $(nhi_path) issued through the access broker ($(nhi_from) at $(srcip))</description>
+    <group>dyncred_lifecycle,</group>
+  </rule>
+
+  <rule id="100752" level="3">
+    <if_sid>100750</if_sid>
+    <field name="nhi_event">^dyncred-renewed$</field>
+    <description>Dynamic DB credential $(nhi_path) renewed (its session is still alive)</description>
+    <group>dyncred_lifecycle,</group>
+  </rule>
+
+  <rule id="100753" level="3">
+    <if_sid>100750</if_sid>
+    <field name="nhi_event">^dyncred-revoked$</field>
+    <description>Dynamic DB credential $(nhi_path) revoked: its role is gone from the database (confirmed in the role catalogue)</description>
+    <group>dyncred_lifecycle,</group>
+  </rule>
+
+  <!-- The secrets engine minted a credential for somebody who is not the access broker:
+       another token, the root token, or the broker's own token used from another address
+       (a stolen broker token). The session controls of the broker were bypassed. -->
+  <rule id="100754" level="10">
+    <if_sid>100750</if_sid>
+    <field name="nhi_event">^dyncred-outofband$</field>
+    <description>Dynamic DB credential $(nhi_path) minted OUTSIDE the access broker by $(nhi_from) from $(srcip) - no session, no session controls</description>
+    <mitre><id>T1555</id><id>T1528</id></mitre>
+    <group>dyncred_anomaly,credential_access,</group>
+  </rule>
+
+  <!-- A login role exists on the protected database that the secrets engine never issued.
+       It may be named exactly like a dynamic credential; the name is not what is checked.
+       from=sweep means the database log did not show it and the catalogue sweep found it. -->
+  <rule id="100755" level="12">
+    <if_sid>100750</if_sid>
+    <field name="nhi_event">^role-unbrokered$</field>
+    <description>STANDING database role $(nhi_path) exists that the secrets engine never issued (seen by $(nhi_from)) - possible backdoor account</description>
+    <mitre><id>T1136</id></mitre>
+    <group>dyncred_anomaly,persistence,</group>
+  </rule>
+
+  <!-- A dynamic credential was given more privilege or more lifetime than the engine
+       grants, was renamed out of reach of its revocation, outlived the maximum TTL, or is
+       still in the database after its revocation ran (from=survived-revocation: the DROP
+       was logged and failed, so the "revoked" credential still works). -->
+  <rule id="100756" level="12">
+    <if_sid>100750</if_sid>
+    <field name="nhi_event">^dyncred-tampered$</field>
+    <description>Dynamic DB credential $(nhi_path) TAMPERED with: $(nhi_from) (seen at $(srcip)) - short-lived credential being made privileged or permanent</description>
+    <mitre><id>T1098</id></mitre>
+    <group>dyncred_anomaly,persistence,privilege_escalation,</group>
+  </rule>
+
+  <!-- The secrets engine issued a credential but the database log never showed the role
+       being created: statement logging on the database has been switched off. -->
+  <rule id="100757" level="10">
+    <if_sid>100750</if_sid>
+    <field name="nhi_event">^witness-gap$</field>
+    <description>Database DDL log is BLIND: credential $(nhi_path) was issued but its creation was never logged - statement logging disabled?</description>
+    <mitre><id>T1562</id></mitre>
+    <group>dyncred_anomaly,defense_evasion,</group>
+  </rule>
+
+</group>
